@@ -498,6 +498,48 @@ describe("Multiple providers (namespaces)", () => {
     expect(echo).toHaveBeenCalledWith({ msg: "hello" });
   });
 
+  const echoCode = `async () => {
+    const reply = await result.echo({ msg: "hello" });
+    console.log("received", reply);
+    return reply;
+  }`;
+
+  it("exposes a provider named result", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const echo = vi.fn(async () => "from provider");
+
+    const result = await executor.execute(echoCode, [
+      { name: "result", fns: { echo } }
+    ]);
+
+    expect(result.error).toBeUndefined();
+    expect(echo).toHaveBeenCalledTimes(1);
+    expect(echo).toHaveBeenCalledWith({ msg: "hello" });
+    expect(result.result).toBe("from provider");
+    expect(result.logs).toEqual(["received from provider"]);
+  });
+
+  it("exposes a connector named result", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    class EchoConnector extends RpcTarget {
+      calls: Array<{ method: string; args: unknown }> = [];
+      async callTool(method: string, args: unknown) {
+        this.calls.push({ method, args });
+        return "from connector";
+      }
+    }
+    const binding = new EchoConnector();
+
+    const result = await executor.execute(echoCode, [], {
+      connectors: [{ name: "result", binding }]
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(binding.calls).toEqual([{ method: "echo", args: { msg: "hello" } }]);
+    expect(result.result).toBe("from connector");
+    expect(result.logs).toEqual(["received from connector"]);
+  });
+
   it("multiple providers each get their own namespace", async () => {
     const storeGet = vi.fn(async () => ({ from: "store" }));
     const cacheGet = vi.fn(async () => ({ from: "cache" }));
