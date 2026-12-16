@@ -451,7 +451,7 @@ export class DynamicWorkerExecutor implements Executor {
           `        return async (...args) => {\n` +
           `          const resJson = await __dispatchers.${p.name}.call(String(toolName), __stringifyForCodemode(args));\n` +
           `          const data = __parseForCodemode(resJson);\n` +
-          `          if (data.error) throw new Error(data.error);\n` +
+          `          if (data.error !== undefined) throw new Error(data.error);\n` +
           `          return data.result;\n` +
           `        };\n` +
           `      }\n` +
@@ -612,7 +612,7 @@ export class DynamicWorkerExecutor implements Executor {
           connectorBindings
         );
 
-        if (response.error) {
+        if (response.error !== undefined) {
           return {
             result: undefined,
             error: response.error,

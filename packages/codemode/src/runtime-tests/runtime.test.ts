@@ -401,6 +401,42 @@ describe("codemode durable runtime (e2e)", () => {
     expect(exec?.status).toBe("error");
   });
 
+  it("ends a run whose code throws an empty message as error, keeping its logs", async () => {
+    for (const thrown of ['new Error("")', '""']) {
+      const h = host();
+      const out = (await h.run(
+        `async () => { console.log("before"); throw ${thrown}; }`
+      )) as ProxyToolOutput;
+
+      expect(out.status).toBe("error");
+      if (out.status === "error") {
+        expect(out.error).toBe(
+          "Code execution failed: \n\nConsole output:\nbefore"
+        );
+      }
+      const exec = (await h.executions()).find((e) => e.id === out.executionId);
+      expect(exec?.status).toBe("error");
+      expect(exec?.error).toBe(
+        "Code execution failed: \n\nConsole output:\nbefore"
+      );
+    }
+  });
+
+  it("completes a run that intentionally returns undefined", async () => {
+    const h = host();
+    const out = (await h.run(
+      `async () => { console.log("ran"); return undefined; }`
+    )) as ProxyToolOutput;
+
+    expect(out.status).toBe("completed");
+    if (out.status === "completed") {
+      expect(out.result).toBeUndefined();
+      expect(out.logs).toEqual(["ran"]);
+    }
+    const exec = (await h.executions()).find((e) => e.id === out.executionId);
+    expect(exec?.status).toBe("completed");
+  });
+
   it("runs two executions concurrently without clobbering each other", async () => {
     const h = host();
     const [a, b] = (await Promise.all([

@@ -304,6 +304,73 @@ describe("DynamicWorkerExecutor", () => {
     }
   });
 
+  it("should return an empty error when code throws an empty message", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+
+    for (const code of [
+      'async () => { console.log("before"); throw new Error(""); }',
+      'async () => { console.log("before"); throw ""; }'
+    ]) {
+      const result = await executor.execute(code, [codemodeProvider({})]);
+      expect(result.error).toBe("");
+      expect(result.result).toBeUndefined();
+      expect(result.logs).toEqual(["before"]);
+    }
+  });
+
+  it("should treat a tool that throws an empty message as a failure", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const fns: ToolFns = {
+      emptyError: async () => {
+        throw new Error("");
+      },
+      emptyString: async () => {
+        throw "";
+      }
+    };
+
+    for (const tool of ["emptyError", "emptyString"]) {
+      const uncaught = await executor.execute(
+        `async () => { await codemode.${tool}({}); return "no throw"; }`,
+        [codemodeProvider(fns)]
+      );
+      expect(uncaught.error).toBe("");
+      expect(uncaught.result).toBeUndefined();
+
+      const caught = await executor.execute(
+        `async () => {
+          try {
+            await codemode.${tool}({});
+            return "no throw";
+          } catch (err) {
+            return { caught: err instanceof Error, message: err.message };
+          }
+        }`,
+        [codemodeProvider(fns)]
+      );
+      expect(caught.error).toBeUndefined();
+      expect(caught.result).toEqual({ caught: true, message: "" });
+    }
+  });
+
+  it("should treat an intentional undefined return as success", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const nothing = vi.fn(async () => undefined);
+
+    for (const code of [
+      'async () => { console.log("ran"); return undefined; }',
+      'async () => { console.log("ran"); return await codemode.nothing({}); }'
+    ]) {
+      const result = await executor.execute(code, [
+        codemodeProvider({ nothing })
+      ]);
+      expect(result.error).toBeUndefined();
+      expect("error" in result).toBe(false);
+      expect(result.result).toBeUndefined();
+      expect(result.logs).toEqual(["ran"]);
+    }
+  });
+
   it("should return error when tool function throws", async () => {
     const fail = vi.fn(async () => {
       throw new Error("tool error");

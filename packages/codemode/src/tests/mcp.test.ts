@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { DynamicWorkerExecutor } from "../executor";
+import { DynamicWorkerExecutor, type Executor } from "../executor";
 import { codeMcpServer, openApiMcpServer } from "../mcp";
 
 function createUpstreamServer() {
@@ -460,7 +460,53 @@ describe("codeMcpServer", () => {
 
     await client.close();
   });
+
+  it("code tool should return an error when code throws an empty message", async () => {
+    const upstream = createUpstreamServer();
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const wrapped = await codeMcpServer({ server: upstream, executor });
+    const client = await connectClient(wrapped);
+
+    for (const code of [
+      'async () => { throw new Error(""); }',
+      'async () => { throw ""; }'
+    ]) {
+      const result = await client.callTool({
+        name: "code",
+        arguments: { code }
+      });
+
+      expect(result.isError).toBe(true);
+      expect(callText(result)).toBe("Error: ");
+    }
+
+    await client.close();
+  });
+
+  it("code tool should report an executor's empty error as an error", async () => {
+    const upstream = createUpstreamServer();
+    const executor = emptyErrorExecutor();
+    const wrapped = await codeMcpServer({ server: upstream, executor });
+    const client = await connectClient(wrapped);
+
+    const result = await client.callTool({
+      name: "code",
+      arguments: { code: "async () => {}" }
+    });
+
+    expect(result.isError).toBe(true);
+    expect(callText(result)).toBe("Error: ");
+
+    await client.close();
+  });
 });
+
+/** An executor whose run failed with an empty error message. */
+function emptyErrorExecutor(): Executor {
+  return {
+    execute: async () => ({ result: undefined, error: "", logs: ["before"] })
+  };
+}
 
 describe("openApiMcpServer", () => {
   const sampleSpec = {
@@ -1216,6 +1262,75 @@ describe("openApiMcpServer", () => {
     });
 
     expect(callText(result)).toBe("2000");
+
+    await client.close();
+  });
+
+  it("search and execute should return an error when code throws an empty message", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const server = openApiMcpServer({
+      spec: sampleSpec,
+      executor,
+      request: async () => ({})
+    });
+    const client = await connectClient(server);
+
+    for (const name of ["search", "execute"]) {
+      for (const code of [
+        'async () => { throw new Error(""); }',
+        'async () => { throw ""; }'
+      ]) {
+        const result = await client.callTool({ name, arguments: { code } });
+
+        expect(result.isError).toBe(true);
+        expect(callText(result)).toBe("Error: ");
+      }
+    }
+
+    await client.close();
+  });
+
+  it("execute should return an error when the request callback throws an empty message", async () => {
+    const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+    const server = openApiMcpServer({
+      spec: sampleSpec,
+      executor,
+      request: async () => {
+        throw new Error("");
+      }
+    });
+    const client = await connectClient(server);
+
+    const result = await client.callTool({
+      name: "execute",
+      arguments: {
+        code: 'async () => { await codemode.request({ method: "GET", path: "/users" }); return "no throw"; }'
+      }
+    });
+
+    expect(result.isError).toBe(true);
+    expect(callText(result)).toBe("Error: ");
+
+    await client.close();
+  });
+
+  it("search and execute should report an executor's empty error as an error", async () => {
+    const server = openApiMcpServer({
+      spec: sampleSpec,
+      executor: emptyErrorExecutor(),
+      request: async () => ({})
+    });
+    const client = await connectClient(server);
+
+    for (const name of ["search", "execute"]) {
+      const result = await client.callTool({
+        name,
+        arguments: { code: "async () => {}" }
+      });
+
+      expect(result.isError).toBe(true);
+      expect(callText(result)).toBe("Error: ");
+    }
 
     await client.close();
   });
