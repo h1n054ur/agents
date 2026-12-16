@@ -281,3 +281,114 @@ describe("generateTypes edge cases", () => {
     );
   });
 });
+
+describe("generateTypes type alias collisions", () => {
+  const byId = {
+    description: "Get a user by id",
+    inputSchema: z.object({ id: z.string() }),
+    outputSchema: z.object({ name: z.string() })
+  };
+  const byEmail = {
+    description: "Get a user by email",
+    inputSchema: jsonSchema({
+      type: "object" as const,
+      properties: { email: { type: "string" as const } },
+      required: ["email"]
+    })
+  };
+  const byOrg = {
+    description: "Get a user by org",
+    inputSchema: z.object({ org: z.number() })
+  };
+
+  it("gives get_user and getUser distinct aliases in one block", () => {
+    expect(genTypes({ get_user: byId, getUser: byEmail })).toBe(
+      [
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser2Input = {",
+        "    email: string;",
+        "}",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * Get a user by email",
+        "\t */",
+        "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("keeps an existing getUser2 alias in either order", () => {
+    const after = genTypes({
+      get_user: byId,
+      getUser: byEmail,
+      getUser2: byOrg
+    });
+    const before = genTypes({
+      getUser2: byOrg,
+      get_user: byId,
+      getUser: byEmail
+    });
+
+    for (const result of [after, before]) {
+      expect(result).toContain(
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;"
+      );
+      expect(result).toContain(
+        "\tgetUser: (input: GetUser3Input) => Promise<GetUser3Output>;"
+      );
+      expect(result).toContain(
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;"
+      );
+      expect(result).toContain("type GetUserInput = {\n    id: string;\n}");
+      expect(result).toContain("type GetUser3Input = {\n    email: string;\n}");
+      expect(result).toContain("type GetUser2Input = {\n    org: number;\n}");
+      expect(result.match(/^type GetUserInput =/gm)).toHaveLength(1);
+      expect(result.match(/^type GetUser2Input =/gm)).toHaveLength(1);
+      expect(result.match(/^type GetUser3Input =/gm)).toHaveLength(1);
+    }
+  });
+
+  it("gives a colliding tool on the fallback path its own alias", () => {
+    const throwingSchema = {
+      get jsonSchema(): never {
+        throw new Error("Schema explosion");
+      }
+    };
+    const result = genTypes({
+      get_user: byId,
+      getUser: { description: "Broken", inputSchema: throwingSchema }
+    });
+
+    expect(result).toContain("type GetUser2Input = unknown");
+    expect(result).toContain("type GetUser2Output = unknown");
+    expect(result).toContain(
+      "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;"
+    );
+    expect(result.match(/^type GetUserInput =/gm)).toHaveLength(1);
+  });
+
+  it("uses the same aliases under a custom namespace", () => {
+    const result = generateTypes(
+      { get_user: byId, getUser: byEmail } as unknown as ToolSet,
+      "users"
+    );
+
+    expect(result).toContain("declare const users: {");
+    expect(result).toContain(
+      "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;"
+    );
+  });
+});

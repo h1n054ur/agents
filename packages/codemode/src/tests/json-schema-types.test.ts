@@ -552,3 +552,247 @@ describe("generateTypesFromJsonSchema", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// generateTypesFromJsonSchema: distinct methods whose type stems collide
+// ---------------------------------------------------------------------------
+
+describe("generateTypesFromJsonSchema type alias collisions", () => {
+  const byId = {
+    description: "Get a user by id",
+    inputSchema: {
+      type: "object" as const,
+      properties: { id: { type: "string" as const } },
+      required: ["id"]
+    },
+    outputSchema: {
+      type: "object" as const,
+      properties: { name: { type: "string" as const } },
+      required: ["name"]
+    }
+  };
+  const byEmail = {
+    description: "Get a user by email",
+    inputSchema: {
+      type: "object" as const,
+      properties: { email: { type: "string" as const } },
+      required: ["email"]
+    }
+  };
+  const byOrg = {
+    description: "Get a user by org",
+    inputSchema: {
+      type: "object" as const,
+      properties: { org: { type: "number" as const } },
+      required: ["org"]
+    }
+  };
+
+  it("gives get_user and getUser distinct aliases in one block", () => {
+    const result = generateTypesFromJsonSchema({
+      get_user: byId,
+      getUser: byEmail
+    });
+
+    expect(result).toBe(
+      [
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser2Input = {",
+        "    email: string;",
+        "}",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * Get a user by email",
+        "\t */",
+        "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("keeps an existing getUser2 alias when it comes last", () => {
+    const result = generateTypesFromJsonSchema({
+      get_user: byId,
+      getUser: byEmail,
+      getUser2: byOrg
+    });
+
+    expect(result).toBe(
+      [
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser3Input = {",
+        "    email: string;",
+        "}",
+        "type GetUser3Output = unknown",
+        "type GetUser2Input = {",
+        "    org: number;",
+        "}",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * Get a user by email",
+        "\t */",
+        "\tgetUser: (input: GetUser3Input) => Promise<GetUser3Output>;",
+        "",
+        "\t/**",
+        "\t * Get a user by org",
+        "\t */",
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("keeps an existing getUser2 alias when it comes first", () => {
+    const result = generateTypesFromJsonSchema({
+      getUser2: byOrg,
+      get_user: byId,
+      getUser: byEmail
+    });
+
+    expect(result).toBe(
+      [
+        "type GetUser2Input = {",
+        "    org: number;",
+        "}",
+        "type GetUser2Output = unknown",
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser3Input = {",
+        "    email: string;",
+        "}",
+        "type GetUser3Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by org",
+        "\t */",
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * Get a user by email",
+        "\t */",
+        "\tgetUser: (input: GetUser3Input) => Promise<GetUser3Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("gives a colliding tool on the fallback path its own alias", () => {
+    const broken = {
+      description: "Broken",
+      inputSchema: {
+        get $ref(): never {
+          throw new Error("schema explosion");
+        }
+      } as unknown as typeof byId.inputSchema
+    };
+    const result = generateTypesFromJsonSchema({
+      get_user: byId,
+      getUser: broken
+    });
+
+    expect(result).toBe(
+      [
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser2Input = unknown",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * getUser",
+        "\t */",
+        "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("leaves noncolliding names unchanged, including a natural getUser2", () => {
+    const result = generateTypesFromJsonSchema({
+      get_user: byId,
+      getUser2: byOrg
+    });
+
+    expect(result).toBe(
+      [
+        "type GetUserInput = {",
+        "    id: string;",
+        "}",
+        "type GetUserOutput = {",
+        "    name: string;",
+        "}",
+        "type GetUser2Input = {",
+        "    org: number;",
+        "}",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const codemode: {",
+        "\t/**",
+        "\t * Get a user by id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * Get a user by org",
+        "\t */",
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+
+  it("allocates aliases per call, not across calls", () => {
+    const first = generateTypesFromJsonSchema({ get_user: byId });
+    const second = generateTypesFromJsonSchema({ getUser: byEmail });
+
+    expect(first).toContain(
+      "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;"
+    );
+    expect(second).toContain(
+      "\tgetUser: (input: GetUserInput) => Promise<GetUserOutput>;"
+    );
+  });
+});

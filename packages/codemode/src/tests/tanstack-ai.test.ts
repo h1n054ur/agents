@@ -501,3 +501,126 @@ describe("tanstackTools needsApproval", () => {
     expect(filtered.tools).not.toHaveProperty("delete_all");
   });
 });
+
+// ── Type alias collisions ────────────────────────────────────────────
+
+describe("generated type aliases for colliding tool names", () => {
+  const getUserById = toolDefinition({
+    name: "get_user",
+    description: "Get a user by id",
+    inputSchema: z.object({ id: z.string() }),
+    outputSchema: z.object({ name: z.string() })
+  }).server(async () => ({ name: "Ada" }));
+
+  const getUserByEmail = toolDefinition({
+    name: "getUser",
+    description: "Get a user by email",
+    inputSchema: z.object({ email: z.string() })
+  }).server(async () => ({ ok: true }));
+
+  const getUser2ByOrg = toolDefinition({
+    name: "getUser2",
+    description: "Get a user by org",
+    inputSchema: z.object({ org: z.number() })
+  }).server(async () => ({ ok: true }));
+
+  it("gives get_user and getUser distinct aliases in tanstackTools", () => {
+    const { types } = tanstackTools([
+      getUserById as unknown as TanStackTool,
+      getUserByEmail as unknown as TanStackTool
+    ]);
+
+    expect(types).toContain(
+      "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;"
+    );
+    expect(types).toContain(
+      "\tgetUser: (input: GetUser2Input) => Promise<GetUser2Output>;"
+    );
+    expect(types).toContain("type GetUserInput = {\n    id: string;\n}");
+    expect(types).toContain("type GetUser2Input = {\n    email: string;\n}");
+    expect(types!.match(/^type GetUserInput =/gm)).toHaveLength(1);
+  });
+
+  it("keeps an existing getUser2 alias in either order", () => {
+    for (const order of [
+      [getUserById, getUserByEmail, getUser2ByOrg],
+      [getUser2ByOrg, getUserById, getUserByEmail]
+    ]) {
+      const { types } = tanstackTools(order as unknown as TanStackTool[]);
+
+      expect(types).toContain(
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;"
+      );
+      expect(types).toContain(
+        "\tgetUser: (input: GetUser3Input) => Promise<GetUser3Output>;"
+      );
+      expect(types).toContain(
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;"
+      );
+      expect(types).toContain("type GetUser2Input = {\n    org: number;\n}");
+      expect(types!.match(/^type GetUser2Input =/gm)).toHaveLength(1);
+    }
+  });
+
+  it("gives colliding raw provider tools distinct aliases", () => {
+    const { executor } = createMockExecutor();
+    const provider: ToolProvider = {
+      name: "raw",
+      tools: {
+        get_user: { description: "By id", execute: async () => 1 },
+        getUser: { description: "By email", execute: async () => 2 },
+        getUser2: { description: "By org", execute: async () => 3 }
+      }
+    };
+
+    const codeTool = createCodeTool({ tools: [provider], executor });
+    const description = codeTool.description!;
+
+    expect(description).toContain(
+      "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;"
+    );
+    expect(description).toContain(
+      "\tgetUser: (input: GetUser3Input) => Promise<GetUser3Output>;"
+    );
+    expect(description).toContain(
+      "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;"
+    );
+    expect(description.match(/^type GetUserInput =/gm)).toHaveLength(1);
+    expect(description.match(/^type GetUser2Input =/gm)).toHaveLength(1);
+    expect(description.match(/^type GetUser3Input =/gm)).toHaveLength(1);
+  });
+
+  it("leaves noncolliding raw provider aliases unchanged", () => {
+    const { executor } = createMockExecutor();
+    const provider: ToolProvider = {
+      name: "raw",
+      tools: {
+        get_user: { description: "By id", execute: async () => 1 },
+        getUser2: { description: "By org", execute: async () => 3 }
+      }
+    };
+
+    const codeTool = createCodeTool({ tools: [provider], executor });
+
+    expect(codeTool.description).toContain(
+      [
+        "type GetUserInput = unknown",
+        "type GetUserOutput = unknown",
+        "type GetUser2Input = unknown",
+        "type GetUser2Output = unknown",
+        "",
+        "declare const raw: {",
+        "\t/**",
+        "\t * By id",
+        "\t */",
+        "\tget_user: (input: GetUserInput) => Promise<GetUserOutput>;",
+        "",
+        "\t/**",
+        "\t * By org",
+        "\t */",
+        "\tgetUser2: (input: GetUser2Input) => Promise<GetUser2Output>;",
+        "}"
+      ].join("\n")
+    );
+  });
+});

@@ -101,6 +101,25 @@ export function toPascalCase(str: string) {
     .replace(/^[a-z]/, (letter) => letter.toUpperCase());
 }
 
+export function allocateTypeStems(names: string[]): string[] {
+  const stems = names.map((name) => toPascalCase(sanitizeToolName(name)));
+  // Reserve natural names like GetUser2 before suffixing duplicate GetUser stems.
+  const reserved = new Set(stems);
+  const assigned = new Set<string>();
+
+  return stems.map((stem) => {
+    let candidate = stem;
+    if (assigned.has(stem)) {
+      let suffix = 2;
+      do {
+        candidate = `${stem}${suffix++}`;
+      } while (reserved.has(candidate) || assigned.has(candidate));
+    }
+    assigned.add(candidate);
+    return candidate;
+  });
+}
+
 /**
  * Escape a character as a unicode escape sequence if it is a control character.
  */

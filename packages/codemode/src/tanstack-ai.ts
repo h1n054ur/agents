@@ -45,7 +45,7 @@ import {
   normalizeProviders
 } from "./shared";
 import { jsonSchemaToType } from "./json-schema-types";
-import { sanitizeToolName, toPascalCase, escapeJsDoc } from "./utils";
+import { sanitizeToolName, allocateTypeStems, escapeJsDoc } from "./utils";
 
 export type { CreateCodeToolOptions, CodeInput, CodeOutput } from "./shared";
 export { DEFAULT_DESCRIPTION, normalizeProviders } from "./shared";
@@ -80,9 +80,10 @@ export function generateTypes(
   let availableTools = "";
   let availableTypes = "";
 
-  for (const tool of tools) {
+  const stems = allocateTypeStems(tools.map((tool) => tool.name));
+  for (const [index, tool] of tools.entries()) {
     const safeName = sanitizeToolName(tool.name);
-    const typeName = toPascalCase(safeName);
+    const typeName = stems[index];
 
     try {
       const inputJsonSchema = tool.inputSchema
@@ -282,9 +283,11 @@ function generateTypesFromRecord(
   let availableTools = "";
   let availableTypes = "";
 
-  for (const [toolName, tool] of Object.entries(tools)) {
+  const entries = Object.entries(tools);
+  const stems = allocateTypeStems(entries.map(([name]) => name));
+  for (const [index, [toolName, tool]] of entries.entries()) {
     const safeName = sanitizeToolName(toolName);
-    const typeName = toPascalCase(safeName);
+    const typeName = stems[index];
     const description =
       "description" in tool
         ? (tool as Record<string, unknown>).description

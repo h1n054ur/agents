@@ -1,7 +1,7 @@
 import type { JSONSchema7, JSONSchema7Definition } from "json-schema";
 import {
   sanitizeToolName,
-  toPascalCase,
+  allocateTypeStems,
   escapeJsDoc,
   escapeStringLiteral,
   quoteProp
@@ -397,9 +397,11 @@ export function generateTypesFromJsonSchema(
   let availableTools = "";
   let availableTypes = "";
 
-  for (const [toolName, tool] of Object.entries(tools)) {
+  const entries = Object.entries(tools);
+  const stems = allocateTypeStems(entries.map(([name]) => name));
+  for (const [index, [toolName, tool]] of entries.entries()) {
     const safeName = sanitizeToolName(toolName);
-    const typeName = toPascalCase(safeName);
+    const typeName = stems[index];
 
     try {
       const inputType = jsonSchemaToType(tool.inputSchema, `${typeName}Input`);
